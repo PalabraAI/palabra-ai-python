@@ -16,7 +16,7 @@ import websockets
 from .audio import OUTPUT_SAMPLE_RATE, chunks, load_pcm, paced_chunks, write_wav
 from .events import Audio, Event, ServerError, TaskStatus, Transcript, parse_event
 from .exc import AuthError, NotReadyError, SessionError, TaskError
-from .task import build_task
+from .task import build_task, check_delta2_task
 
 if TYPE_CHECKING:
     from .management import GlossariesAPI, VoicesAPI
@@ -120,6 +120,7 @@ class Palabra:
         targets: str | Sequence[str] | Mapping[str, dict] | None = None,
         *,
         task: dict[str, Any] | None = None,
+        delta2: bool = False,
         **task_options: Any,
     ) -> TranslationSession:
         """Open a translation stream, use as `async with`.
@@ -127,15 +128,20 @@ class Palabra:
         Settings: either source/targets (+ build_task options), or a complete
         task= dict. The client connects to the region's endpoint with your
         API Key.
+
+        delta2=True: the Delta2 model with its recommended settings (see
+        build_task). The session is locked to Delta2: a task (task=, set_task,
+        resume) where any target's translation_model is not "delta2" raises
+        ValueError before it is sent.
         """
         if task is None:
             if source is None or targets is None:
                 raise ValueError("Pass source and targets, or a complete task=...")
-            task = build_task(source, targets, **task_options)
+            task = build_task(source, targets, delta2=delta2, **task_options)
         elif task_options or source or targets:
             raise ValueError("task= is mutually exclusive with source/targets/options")
 
-        return TranslationSession(task, self._ws_endpoint("translation"), self._token())
+        return TranslationSession(task, self._ws_endpoint("translation"), self._token(), delta2=delta2)
 
     def tts(
         self,
@@ -267,7 +273,9 @@ class TranslationSession:
     end() or on a fatal error).
     """
 
-    def __init__(self, task: dict[str, Any], endpoint: str, token: str):
+    def __init__(self, task: dict[str, Any], endpoint: str, token: str, *, delta2: bool = False):
+        self._delta2 = delta2
+        self._check_task(task)
         self._task = task
         self._endpoint = endpoint  # may carry a {random_hash} placeholder
         self._token = token
@@ -287,7 +295,12 @@ class TranslationSession:
     def task(self) -> dict[str, Any]:
         return self._task
 
+    def _check_task(self, task: dict[str, Any]) -> None:
+        if self._delta2:
+            check_delta2_task(task)
+
     async def __aenter__(self) -> TranslationSession:
+        self._check_task(self._task)
         base = self._endpoint
         if "{random_hash}" in base:
             base = base.format(random_hash=uuid.uuid4().hex)
@@ -415,6 +428,7 @@ class TranslationSession:
 
     async def set_task(self, task: dict[str, Any]) -> None:
         """Send settings (also resumes); TaskStatus may report updated or unchanged."""
+        self._check_task(task)
         self._task = task
         await self._send("set_task", task)
 
@@ -428,6 +442,7 @@ class TranslationSession:
 
     async def resume(self) -> None:
         """Resend settings to resume; TaskStatus reports resumed or unchanged."""
+        self._check_task(self._task)
         await self._send("set_task", self._task)
 
     async def interrupt(self, languages: Sequence[str] | None = None, *, pause: bool = False) -> None:

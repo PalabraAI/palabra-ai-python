@@ -13,7 +13,7 @@ import websockets
 from .events import Event, Raw, ServerError, parse_event
 from .exc import SessionError, TaskError
 
-MAX_TEXT_LEN = 1024  # server limit per text message
+MAX_TEXT_LEN = 4096  # server limit per text message
 
 
 @dataclass(frozen=True)
@@ -130,7 +130,7 @@ class TtsSession:
         reset_context: bool = False,
         **voice_overrides: Any,
     ) -> None:
-        """One raw text message (max 1024 chars, the server limit).
+        """One raw text message (max 4096 chars, the server limit).
 
         voice_overrides (voice_id/speed/deaccent_strength) apply to this and
         subsequent messages. Rate limit: 50 text messages per second.
@@ -139,7 +139,7 @@ class TtsSession:
         previous texts of the session before speaking this one -- use it on the
         first message of an unrelated passage (new dialogue turn, new topic).
 
-        Raises ValueError if text is empty or longer than 1024 characters --
+        Raises ValueError if text is empty or longer than 4096 characters --
         splitting is the caller's responsibility (mark the last piece of a
         sentence with eos=True).
         """
@@ -164,7 +164,7 @@ class TtsSession:
         reset_context: bool = False,
         **voice_overrides: Any,
     ) -> bytes:
-        """One sentence (max 1024 chars) -> audio bytes.
+        """One sentence (max 4096 chars) -> audio bytes.
 
         Sends the text with eos=True and collects chunks until last_chunk.
         Chunks of other generations queued in between are dropped; raises

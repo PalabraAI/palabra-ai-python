@@ -191,7 +191,20 @@ async with Palabra().translation(task=task) as session:
     ...
 ```
 
-The client does **not validate settings** — invalid options are rejected by the server (`TaskError` is raised on `async with`, with the server's reason). The full list of options, their constraints, and tuning advice live in the docs: see [Recommended Settings](https://docs.palabra.ai/docs/streaming_api/recommended_settings).
+The client does **not validate settings** (except the [Delta2](#delta2) lock) — invalid options are rejected by the server (`TaskError` is raised on `async with`, with the server's reason). The full list of options, their constraints, and tuning advice live in the docs: see [Recommended Settings](https://docs.palabra.ai/docs/streaming_api/recommended_settings).
+
+## Delta2
+
+[Delta2](https://docs.palabra.ai/docs/streaming_api/recommended_settings_delta2) is Palabra's simultaneous translation model. Turn it on with `delta2=True`:
+
+```python
+async with palabra.translation(source="it", targets=["en"], delta2=True) as session:
+    ...
+```
+
+The task gets the Delta2 recommended settings: `"translation_model": "delta2"` on every target, voice cloning, voice timbre detection and speaker diarization off, and the `partial_translated_transcription` message type. Your options (`voice_id`, `transcription`, `message_types`, per-target overrides) apply on top of them.
+
+Delta2 can't be mixed with other translation models, so the session stays on it: a task where any target's `translation_model` is not `"delta2"` raises `ValueError` before it is sent, in `translation(task=..., delta2=True)`, `set_task()` and `resume()`.
 
 ## Offline files (utility)
 
@@ -302,7 +315,7 @@ async with palabra.tts(language="en", voice_id="default_low") as tts:
     await tts.cancel() # stop current synthesis, session stays open
 ```
 
-Each `send_text()` message is limited to 1024 characters (the server limit); longer text raises `ValueError` -- splitting is up to you.
+Each `send_text()` message is limited to 4096 characters (the server limit); longer text raises `ValueError` -- splitting is up to you.
 
 Within a session the model carries context from the text it has already spoken, so consecutive sentences sound continuous. Pass `reset_context=True` (to `send_text()` or `synthesize()`) on the first message of an unrelated passage -- a new dialogue turn, a new topic, a reply after `cancel()` -- to start it with a clean context:
 
@@ -448,7 +461,7 @@ Shared by all APIs:
 - `NotReadyError` — the pipeline didn't confirm `set_task` in time (translation only).
 - `ApiError` — a management REST request (voices/glossaries) failed; `status` carries the HTTP code when there is one.
 - `TaskError` — the server rejected `set_task` (raised immediately on `async with`, with the server's `code`/`desc`), or raised by `session.raise_on_error(event)` for server `error` messages; by default in-stream errors are delivered as `ServerError` events so a long-running stream survives recoverable errors.
-- `ValueError` — the requested product is not available in the configured [region](#regions), or an unknown region was set.
+- `ValueError` — the requested product is not available in the configured [region](#regions), or an unknown region was set, or a [Delta2](#delta2) session got a task with another `translation_model`.
 
 ## Reconnection
 

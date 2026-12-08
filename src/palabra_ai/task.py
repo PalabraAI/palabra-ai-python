@@ -10,6 +10,46 @@ DEFAULT_MESSAGE_TYPES = (
     "validated_transcription",
 )
 
+DELTA2_MODEL = "delta2"
+
+# https://docs.palabra.ai/docs/streaming_api/recommended_settings_delta2
+DELTA2_MESSAGE_TYPES = (
+    "translated_transcription",
+    "partial_transcription",
+    "partial_translated_transcription",
+    "validated_transcription",
+)
+
+
+def _delta2_speech_generation() -> dict[str, Any]:
+    return {
+        "voice_cloning": False,
+        "voice_id": "default_low",
+        "voice_timbre_detection": {
+            "enabled": False,
+            "high_timbre_voices": ["default_high"],
+            "low_timbre_voices": ["default_low"],
+        },
+    }
+
+
+def check_delta2_task(task: Mapping[str, Any]) -> None:
+    """Raise ValueError unless every target of the task uses translation_model "delta2"."""
+    translations = (task.get("pipeline") or {}).get("translations") or []
+    if not translations:
+        raise ValueError("Delta2 task has no target languages")
+    wrong = [
+        f"{tr.get('target_language', '?')}: {tr.get('translation_model', 'not set')}"
+        for tr in translations
+        if tr.get("translation_model") != DELTA2_MODEL
+    ]
+    if wrong:
+        raise ValueError(
+            'Delta2 session: every target needs translation_model "delta2", it can\'t be mixed '
+            f"with other models; got {', '.join(wrong)}"
+        )
+
+
 # a glossary option: True = ALL your glossaries of the kind matching the
 # language apply, False = none, sequence = only these (ids or Glossary
 # objects), None = server default (same as True)
@@ -28,6 +68,7 @@ def build_task(
     source: str,
     targets: str | Sequence[str] | Mapping[str, dict[str, Any]],
     *,
+    delta2: bool = False,
     input_format: str = "pcm_s16le",  # pcm_s16le | wav | opus
     input_sample_rate: int = 24000,  # 16000-48000
     input_channels: int = 1,
@@ -57,6 +98,11 @@ def build_task(
     those. None -- server default, which is the same as True.
     translation_glossaries applies to every target; a per-target
     "allowed_translation_glossary_ids" override wins.
+
+    delta2=True builds the Delta2 recommended settings: translation_model
+    "delta2" on every target, voice/timbre/diarization off and the Delta2
+    message types. The other options and per-target overrides still win,
+    except translation_model: anything but "delta2" raises ValueError.
     """
     if isinstance(targets, str):
         targets = [targets]
@@ -67,12 +113,15 @@ def build_task(
 
     translations = []
     for lang, overrides in target_items:
-        speech_gen: dict[str, Any] = {}
+        speech_gen: dict[str, Any] = _delta2_speech_generation() if delta2 else {}
         if voice_cloning:
             speech_gen["voice_cloning"] = True
         elif voice_id is not None:
             speech_gen["voice_id"] = voice_id
-        tr: dict[str, Any] = {"target_language": lang, "speech_generation": speech_gen}
+        tr: dict[str, Any] = {"target_language": lang}
+        if delta2:
+            tr["translation_model"] = DELTA2_MODEL
+        tr["speech_generation"] = speech_gen
         if translate_partials:
             tr["translate_partial_transcriptions"] = True
         if translation_glossaries is not None:
@@ -85,6 +134,8 @@ def build_task(
         translations.append(tr)
 
     transcription_cfg: dict[str, Any] = {"source_language": source}
+    if delta2:
+        transcription_cfg["diarize_speakers"] = False
     if silence_threshold is not None:
         transcription_cfg["segment_confirmation_silence_threshold"] = silence_threshold
     if transcription:
@@ -96,11 +147,14 @@ def build_task(
         verification.update(_glossary_settings(verification_glossaries, "verification"))
 
     if message_types is None:
-        message_types = list(DEFAULT_MESSAGE_TYPES)
-        if translate_partials:
-            message_types.append("partial_translated_transcription")
+        if delta2:
+            message_types = list(DELTA2_MESSAGE_TYPES)
+        else:
+            message_types = list(DEFAULT_MESSAGE_TYPES)
+            if translate_partials:
+                message_types.append("partial_translated_transcription")
 
-    return {
+    task = {
         "input_stream": {
             "content_type": "audio",
             "source": {
@@ -120,3 +174,6 @@ def build_task(
             "allowed_message_types": list(message_types),
         },
     }
+    if delta2:
+        check_delta2_task(task)
+    return task
