@@ -85,11 +85,13 @@ async def test_init_and_synthesize(palabra, monkeypatch):
         assert pcm == b"\x01\x00" * 50
         assert srv.init["voice_options"]["voice_id"] == "default_low"
         assert srv.init["voice_options"]["speed"] == 0.6
-        # client always sends the intended default explicitly
-        # (server-side model default is 0.0, which is wrong)
-        assert srv.init["voice_options"]["deaccent_strength"] == 1.0
+        assert "deaccent_strength" not in srv.init["voice_options"]
         assert srv.init["output"]["format"] == "pcm"  # client default differs from server's mp3
         assert len(srv.texts) == 1 and srv.texts[0]["is_eos"]
+
+
+async def test_explicit_deaccent_strength_is_sent(palabra):
+    assert palabra.tts("en", deaccent_strength=0.5)._init["voice_options"]["deaccent_strength"] == 0.5
 
 
 async def test_send_text_streaming_pieces(palabra, monkeypatch):

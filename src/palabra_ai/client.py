@@ -149,7 +149,7 @@ class Palabra:
         *,
         voice_id: str = "default_low",
         speed: float | None = None,
-        deaccent_strength: float = 1.0,
+        deaccent_strength: float | None = None,
         model: str = "auto",
         format: str = "pcm",
         sample_rate: int = 24000,
@@ -165,11 +165,11 @@ class Palabra:
         """
         from .tts import TtsSession
 
-        # deaccent_strength is sent explicitly: the intended default is 1.0,
-        # while the current server-side model default is 0.0
-        voice_options: dict[str, Any] = {"voice_id": voice_id, "deaccent_strength": deaccent_strength}
+        voice_options: dict[str, Any] = {"voice_id": voice_id}
         if speed is not None:
             voice_options["speed"] = speed
+        if deaccent_strength is not None:
+            voice_options["deaccent_strength"] = deaccent_strength
         init = {
             "language": language,
             "model": model,
